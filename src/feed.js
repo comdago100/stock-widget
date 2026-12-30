@@ -8,8 +8,8 @@ function marketHours(now = new Date()) {
 }
 
 class Feed {
-  constructor(client, getSettings, onChange) {
-    Object.assign(this, { client, getSettings, onChange });
+  constructor(client, getSettings, onChange, isVisible = () => true) {
+    Object.assign(this, { client, getSettings, onChange, isVisible });
     this.quotes = {}; this.macros = {};
     this.error = null; this.fails = 0; this.updatedAt = null; this.macroAt = 0; this.gen = 0;
   }
@@ -22,10 +22,13 @@ class Feed {
     this.loop(++this.gen);
   }
   delay() {
-    const base = marketHours() ? this.getSettings().interval * 1000 : 60e3;
+    // 위젯이 숨겨져 있을 때는 목표가 알림에 충분한 속도로만 조회한다
+    const sec = this.getSettings().refresh;
+    const base = marketHours() ? (this.isVisible() ? sec : Math.max(sec, 5)) * 1000 : 60e3;
     return this.fails ? Math.min(300e3, Math.max(base, 5000) * 2 ** Math.min(this.fails, 6)) : base;
   }
   async loop(gen) {
+    const began = Date.now();
     const s = this.getSettings();
     const codes = s.stocks.map((x) => x.code);
     const want = MACROS.filter((m) => s.macros.includes(m.id));
@@ -49,7 +52,7 @@ class Feed {
       this.fails++; this.error = '시세를 받지 못했어요. 인터넷 연결을 확인해 주세요. 자동으로 다시 시도합니다.';
     } else { this.fails = 0; this.error = null; this.updatedAt = Date.now(); }
     this.onChange(st.status === 'fulfilled');
-    this.timer = setTimeout(() => this.loop(gen), this.delay());
+    this.timer = setTimeout(() => this.loop(gen), Math.max(250, this.delay() - (Date.now() - began)));
   }
   snapshot() {
     return { quotes: this.quotes, macros: this.macros, error: this.error, updatedAt: this.updatedAt };

@@ -53,7 +53,7 @@ function onScreen(b) {
 }
 
 function openMain() {
-  if (main && !main.isDestroyed()) { main.show(); return; }
+  if (main && !main.isDestroyed()) { main.show(); feed?.refresh(true); return; }
   const a = screen.getPrimaryDisplay().workArea;
   const b = onScreen(store.data.bounds) ? store.data.bounds : { width: 360, height: 560, x: a.x + a.width - 380, y: a.y + 20 };
   main = openWindow({ ...b, minWidth: 280, minHeight: 160 }, {});
@@ -85,13 +85,14 @@ function syncPins() {
     const a = screen.getPrimaryDisplay().workArea;
     const n = pins.size;
     const at = p.x !== null && onScreen(p) ? { x: p.x, y: p.y } : { x: a.x + 24 + (n % 4) * 304, y: a.y + 24 + Math.floor(n / 4) * 306 };
-    const w = openWindow({ width: 290, height: 292, resizable: false, ...at }, { pin: code });
+    const w = openWindow({ width: p.w ?? 290, height: p.h ?? 300, minWidth: 230, minHeight: 240, ...at }, { pin: code });
     pins.set(code, w);
-    w.on('move', () => {
+    const save = () => {
       if (w.isDestroyed() || !store.data.pins[code]) return;
-      const [x, y] = w.getPosition();
-      store.set({ pins: { ...store.data.pins, [code]: { x, y } } });
-    });
+      const b = w.getBounds();
+      store.set({ pins: { ...store.data.pins, [code]: { x: b.x, y: b.y, w: b.width, h: b.height } } });
+    };
+    w.on('move', save); w.on('resize', save);
   }
 }
 
@@ -111,16 +112,17 @@ function applySettings() {
 }
 
 function change(patch) {
-  const before = JSON.stringify([store.data.stocks.map((s) => s.code), store.data.macros, store.data.interval]);
+  const before = JSON.stringify([store.data.stocks.map((s) => s.code), store.data.macros, store.data.refresh]);
   store.set(patch);
   applySettings();
-  if (JSON.stringify([store.data.stocks.map((s) => s.code), store.data.macros, store.data.interval]) !== before) feed.refresh(true);
+  if (JSON.stringify([store.data.stocks.map((s) => s.code), store.data.macros, store.data.refresh]) !== before) feed.refresh(true);
 }
 
 function setLocked(v) { locked = v; windows().forEach(applyWindow); buildTray(); push(); }
 function toggleVisible() {
   const show = !windows().some((w) => w.isVisible());
   for (const w of windows()) show ? w.showInactive() : w.hide();
+  if (show) feed.refresh(true);
 }
 
 function buildTray() {
@@ -216,7 +218,7 @@ app.whenReady().then(async () => {
   store = new Store(app.getPath('userData'), MACROS.map((m) => m.id));
   nativeTheme.themeSource = store.data.theme;
   if (await launchUpdate()) return;
-  feed = new Feed(client, () => store.data, (fresh) => { if (fresh) { notifyAlerts(); trayTip(); } push(); });
+  feed = new Feed(client, () => store.data, (fresh) => { if (fresh) { notifyAlerts(); trayTip(); } push(); }, () => windows().some((w) => w.isVisible()));
   openMain();
   applySettings();
   splash?.destroy();

@@ -78,6 +78,12 @@ test('목표가 알림은 한 번만', () => {
   assert.equal(a.hits.length, 1);
   assert.equal(checkAlerts(a.next, { A: { price: 120 } }).hits.length, 0);
 });
+test('보일 때는 1초, 숨기면 5초마다 조회한다', () => {
+  let seen = true;
+  const f = new Feed({}, () => ({ refresh: 1 }), () => {}, () => seen);
+  if (!marketHours()) return assert.equal(f.delay(), 60000);
+  assert.equal(f.delay(), 1000); seen = false; assert.equal(f.delay(), 5000);
+});
 test('장 시간(KST)', () => {
   assert.ok(marketHours(new Date('2026-12-30T10:00:00+09:00')));
   assert.ok(!marketHours(new Date('2026-12-30T21:00:00+09:00')));
@@ -86,9 +92,10 @@ test('장 시간(KST)', () => {
 test('시세 실패 시 간격을 늘리고 회복한다', async () => {
   let bad = true;
   const f = new Feed({ stocks: async () => { if (bad) throw new Error('x'); return { A: { price: 1 } }; }, indices: async () => ({}), marketIndex: async () => null, daily: async () => [] },
-    () => ({ stocks: [{ code: 'A' }], macros: [], interval: 5 }), () => {});
+    () => ({ stocks: [{ code: 'A' }], macros: [], refresh: 1 }), () => {});
   await f.loop(f.gen); clearTimeout(f.timer);
   assert.ok(f.error); assert.ok(f.delay() >= 10000);
+  f.fails = 0;
   bad = false; await f.loop(f.gen); clearTimeout(f.timer);
   assert.equal(f.error, null); assert.equal(f.quotes.A.price, 1);
 });

@@ -60,7 +60,7 @@ function drawRange(svg, q) {
 }
 
 /* ---------- 봉 차트 + 거래량: 끌면 과거, Ctrl+휠로 확대 ---------- */
-const TAG = 50;
+const TAG = 60;
 function when(d) {
   const day = `${d.slice(0, 4)}.${d.slice(4, 6)}.${d.slice(6, 8)}`;
   return d.length > 8 ? `${d.slice(4, 6)}.${d.slice(6, 8)} ${d.slice(8, 10)}:${d.slice(10, 12)}` : day;
@@ -245,7 +245,7 @@ function makeCard(code) {
       rate.textContent = q ? `${arrow(q.change)}${won(Math.abs(q.change ?? 0))} ${pct(q.rate)}` : '';
       drawRange(range, q);
       const on = !!PIN || S.settings.detail || open.has(code);
-      fold.classList.toggle('on', on); fold.inert = !on;
+      fold.classList.toggle('on', on); el.classList.toggle('wide', on && !S.settings.detail); fold.inert = !on;
       if (!PIN) row.setAttribute('aria-expanded', on);
       if (on) {
         [won(q?.open), won(q?.high), won(q?.low), vol(q?.volume)].forEach((v, i) => { dd[i].textContent = v; });
@@ -258,6 +258,11 @@ function makeCard(code) {
 }
 
 /* ---------- 화면 뼈대 ---------- */
+// 지표가 한 칸만 다음 줄로 떨어지지 않도록 줄마다 고르게 나눈다
+function layMacros() {
+  const n = macros.children.length, fit = Math.max(2, Math.floor((macros.clientWidth - 12) / 100));
+  if (n) macros.style.gridTemplateColumns = `repeat(${n <= fit ? n : Math.ceil(n / Math.ceil(n / fit))}, minmax(0, 1fr))`;
+}
 const status = h('div', { class: 'status' });
 const macros = h('div', { class: 'macros' });
 const list = h('div', { class: 'list' });
@@ -317,7 +322,7 @@ const check = (key, label) => h('label', { class: 'field' }, h('span', {}, label
 const field = (label, c) => h('div', { class: 'field' }, h('span', {}, label), c);
 
 function settingsPanel() {
-  const sel = h('select', { 'aria-label': '시세 갱신', onchange: (e) => api.set({ interval: +e.target.value }) }, [3, 5, 10, 30].map((n) => h('option', { value: n, selected: S.settings.interval === n }, `${n}초마다`)));
+  const sel = h('select', { 'aria-label': '시세 갱신', onchange: (e) => api.set({ refresh: +e.target.value }) }, [[1, '실시간 (1초)'], [3, '3초마다'], [5, '5초마다'], [10, '10초마다']].map(([n, t]) => h('option', { value: n, selected: S.settings.refresh === n }, t)));
   return h('div', { class: 'panel' },
     h('h2', {}, '모양'),
     field('테마', seg('theme', [['system', '자동'], ['light', '라이트'], ['dark', '다크']])),
@@ -364,6 +369,7 @@ function statusText() {
   const t = new Date(S.updatedAt).toTimeString().slice(0, 8);
   return `${afterHours(q) ? '시간외' : q?.status === 'OPEN' ? '장중' : '장 마감'} ${t}`;
 }
+new ResizeObserver(layMacros).observe(macros);
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 function applyLook() {
   const { theme, colors, bg } = S.settings, d = document.documentElement;
@@ -404,6 +410,7 @@ function render() {
     const q = S.macros[m.id];
     return h('div', {}, h('span', { class: 'soft' }, m.name), h('b', {}, fixed(q?.price, m.digits)), h('span', { class: dir(q?.rate) }, q ? `${arrow(q.rate)} ${pct(q.rate)}` : ''));
   }));
+  layMacros();
   const codes = S.settings.stocks.map((x) => x.code);
   for (const c of cards.keys()) if (!codes.includes(c)) cards.delete(c);
   const els = S.settings.stocks.map((st) => { if (!cards.has(st.code)) cards.set(st.code, makeCard(st.code)); return cards.get(st.code).el; });

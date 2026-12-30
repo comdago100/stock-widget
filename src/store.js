@@ -9,12 +9,12 @@ const DEFAULTS = {
   bg: 88, // 배경 진하기 %
   opacity: 100, // 창 전체 진하기 %
   detail: false, // 모든 종목 펼쳐 보기
-  interval: 5, // 초
+  refresh: 1, // 시세 갱신 간격(초). 1이면 체결이 거의 바로 보인다
   onTop: true,
   autostart: false,
   trayHint: false, // 백그라운드 안내를 이미 보여줬는지
   bounds: null,
-  pins: {}, // 떼어낸 미니위젯 { code: {x, y} }
+  pins: {}, // 떼어낸 미니위젯 { code: {x, y, w, h} }
 };
 
 const clamp = (v, lo, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
@@ -38,11 +38,11 @@ function normalize(raw, macroIds) {
   s.colors = s.colors === 'us' ? 'us' : 'kr';
   s.bg = clamp(s.bg, 0, 100, 88);
   s.opacity = clamp(s.opacity, 20, 100, 100);
-  s.interval = clamp(s.interval, 3, 60, 5);
+  s.refresh = clamp(s.refresh, 1, 60, 1);
   for (const k of ['detail', 'onTop', 'autostart', 'trayHint']) s[k] = !!s[k];
   const pins = {};
   for (const [c, p] of Object.entries(s.pins ?? {})) {
-    if (seen.has(c)) pins[c] = { x: Number.isFinite(p?.x) ? p.x : null, y: Number.isFinite(p?.y) ? p.y : null };
+    if (seen.has(c)) pins[c] = { x: Number.isFinite(p?.x) ? p.x : null, y: Number.isFinite(p?.y) ? p.y : null, w: clamp(p?.w, 230, 2000, 290), h: clamp(p?.h, 240, 1600, 300) };
   }
   s.pins = pins;
   return Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, s[k]]));
