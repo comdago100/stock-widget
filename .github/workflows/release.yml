@@ -10,6 +10,11 @@ concurrency: release
 jobs:
   release:
     runs-on: windows-latest
+    timeout-minutes: 30
+    outputs:
+      new: ${{ steps.v.outputs.new }}
+      version: ${{ steps.v.outputs.version }}
+      prev: ${{ steps.v.outputs.prev }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -23,6 +28,8 @@ jobs:
         run: |
           v=v$(node -p "require('./package.json').version")
           echo "tag=$v" >> "$GITHUB_OUTPUT"
+          echo "version=${v#v}" >> "$GITHUB_OUTPUT"
+          echo "prev=$(gh release list --exclude-drafts --limit 1 --json tagName -q '.[0].tagName')" >> "$GITHUB_OUTPUT"
           if gh release view "$v" >/dev/null 2>&1; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
       - if: steps.v.outputs.new == 'true'
         run: npm run build
@@ -32,3 +39,27 @@ jobs:
         run: |
           gh release create "${{ steps.v.outputs.tag }}" --draft --target "$GITHUB_SHA" --title "${{ steps.v.outputs.tag }}" --generate-notes dist/MiniSise-Setup-*.exe dist/MiniSise-Setup-*.exe.blockmap dist/latest.yml
           gh release edit "${{ steps.v.outputs.tag }}" --draft=false --latest
+
+  # 방금 배포한 설치 파일이 켜지는지, 직전 버전이 켤 때 스스로 업데이트되는지 실제로 해 본다
+  verify:
+    needs: release
+    if: needs.release.outputs.new == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [current, previous]
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ matrix.from == 'current' && format('v{0}', needs.release.outputs.version) || needs.release.outputs.prev }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: env.TAG != ''
+        shell: pwsh
+        run: |
+          gh release download $env:TAG --pattern 'MiniSise-Setup-*.exe' --dir setup
+          ./.github/verify.ps1 -Installer (Get-ChildItem setup/*.exe).FullName -Expect '${{ needs.release.outputs.version }}' -Shot "$pwd/shot.png"
+      - if: always() && env.TAG != ''
+        uses: actions/upload-artifact@v4
+        with: { name: 'screen-${{ matrix.from }}', path: shot.png, if-no-files-found: ignore }
