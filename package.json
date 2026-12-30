@@ -1,0 +1,67 @@
+{
+  "name": "stock-widget",
+  "version": "1.0.0",
+  "private": true,
+  "devDependencies": {
+    "cross-env": "^10.1.0",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "main": "src/main.js",
+  "productName": "미니시세",
+  "description": "바탕화면 주식 미니위젯",
+  "author": "comdago100",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "sample": "cross-env WIDGET_SAMPLE=1 electron .",
+    "test": "node --test test/app.test.js",
+    "build": "electron-builder --win --publish never",
+    "trial": "electron-builder --win portable --publish never"
+  },
+  "build": {
+    "appId": "com.comdago100.stockwidget",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "electronLanguages": [
+      "ko",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "executableName": "MiniSise"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "MiniSise-Setup-${version}.${ext}",
+      "shortcutName": "미니시세",
+      "createDesktopShortcut": true
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "comdago100",
+      "repo": "stock-widget"
+    },
+    "portable": {
+      "artifactName": "MiniSise-Trial-${version}.${ext}"
+    }
+  }
+}

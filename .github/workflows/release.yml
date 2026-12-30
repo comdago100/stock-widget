@@ -1,0 +1,34 @@
+# package.json의 version을 올려 main에 올리면 설치 파일을 만들어 Releases에 배포한다.
+name: 배포
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - id: v
+        shell: bash
+        run: |
+          v=v$(node -p "require('./package.json').version")
+          echo "tag=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "$v" >/dev/null 2>&1; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.v.outputs.new == 'true'
+        run: npm run build
+      # 파일을 모두 올린 뒤에 공개해야 사용자가 반쪽짜리 업데이트를 보지 않는다
+      - if: steps.v.outputs.new == 'true'
+        shell: bash
+        run: |
+          gh release create "${{ steps.v.outputs.tag }}" --draft --target "$GITHUB_SHA" --title "${{ steps.v.outputs.tag }}" --generate-notes dist/MiniSise-Setup-*.exe dist/MiniSise-Setup-*.exe.blockmap dist/latest.yml
+          gh release edit "${{ steps.v.outputs.tag }}" --draft=false --latest

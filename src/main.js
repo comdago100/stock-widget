@@ -1,0 +1,199 @@
+const { app, BrowserWindow, Tray, Menu, ipcMain, net, nativeTheme, globalShortcut, Notification, screen, shell, nativeImage } = require('electron');
+const path = require('node:path');
+const { MACROS, createClient } = require('./naver');
+const { Store } = require('./store');
+const { Feed } = require('./feed');
+const { checkAlerts } = require('./alerts');
+const { Updater } = require('./updater');
+
+const DEV = !app.isPackaged;
+if (DEV && process.env.WIDGET_DATA) app.setPath('userData', process.env.WIDGET_DATA);
+if (!app.requestSingleInstanceLock()) app.quit();
+app.setAppUserModelId('com.comdago100.stockwidget');
+
+const PORTABLE = !!process.env.PORTABLE_EXECUTABLE_DIR; // 설치 없이 써 보는 파일은 업데이트하지 않는다
+const ICON = path.join(__dirname, 'ui', 'icon.png');
+let store, feed, updater, tray, main, splash;
+let updateState = { phase: 'idle' };
+let locked = false; // 클릭 통과
+let quitting = false;
+const pins = new Map();
+
+async function fetchJson(url) {
+  const r = await net.fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000), credentials: 'omit' });
+  if (!r.ok) throw new Error(`HTTP ${r.status} ${new URL(url).pathname}`);
+  return r.json();
+}
+const client = DEV && process.env.WIDGET_SAMPLE ? require('../test/sample').client : createClient(fetchJson);
+
+const windows = () => [main, ...pins.values()].filter((w) => w && !w.isDestroyed());
+const send = (name, v) => { for (const w of windows()) w.webContents.send(name, v); };
+const state = () => ({ settings: store.data, locked, ...feed.snapshot() });
+const push = () => send('state', state());
+
+function openWindow(opts, query) {
+  const w = new BrowserWindow({
+    frame: false, transparent: true, hasShadow: false, show: false, maximizable: false, fullscreenable: false,
+    skipTaskbar: true, icon: ICON, alwaysOnTop: store.data.onTop, ...opts,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
+  });
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.webContents.on('will-navigate', (e) => e.preventDefault());
+  w.loadFile(path.join(__dirname, 'ui', 'index.html'), { query });
+  w.once('ready-to-show', () => { applyWindow(w); w.showInactive(); });
+  return w;
+}
+
+function onScreen(b) {
+  return b && screen.getAllDisplays().some(({ workArea: a }) => b.x + 60 > a.x && b.x < a.x + a.width - 60 && b.y >= a.y - 10 && b.y < a.y + a.height - 40);
+}
+
+function openMain() {
+  if (main && !main.isDestroyed()) { main.show(); return; }
+  const a = screen.getPrimaryDisplay().workArea;
+  const b = onScreen(store.data.bounds) ? store.data.bounds : { width: 340, height: 480, x: a.x + a.width - 360, y: a.y + 20 };
+  main = openWindow({ ...b, minWidth: 280, minHeight: 160 }, {});
+  const save = () => { if (!main.isDestroyed()) store.set({ bounds: main.getBounds() }); };
+  main.on('moved', save); main.on('resized', save); main.on('move', save); main.on('resize', save);
+  main.on('close', (e) => { if (!quitting) { e.preventDefault(); main.hide(); } });
+}
+
+function syncPins() {
+  for (const [code, w] of pins) if (!store.data.pins[code]) { pins.delete(code); if (!w.isDestroyed()) w.destroy(); }
+  for (const [code, p] of Object.entries(store.data.pins)) {
+    if (pins.has(code)) continue;
+    const a = screen.getPrimaryDisplay().workArea;
+    const n = pins.size;
+    const at = p.x !== null && onScreen(p) ? { x: p.x, y: p.y } : { x: a.x + 24 + (n % 4) * 264, y: a.y + 24 + Math.floor(n / 4) * 250 };
+    const w = openWindow({ width: 250, height: 236, resizable: false, ...at }, { pin: code });
+    pins.set(code, w);
+    w.on('move', () => {
+      if (w.isDestroyed() || !store.data.pins[code]) return;
+      const [x, y] = w.getPosition();
+      store.set({ pins: { ...store.data.pins, [code]: { x, y } } });
+    });
+  }
+}
+
+function applyWindow(w) {
+  w.setOpacity(store.data.opacity / 100);
+  w.setAlwaysOnTop(store.data.onTop, 'floating');
+  w.setIgnoreMouseEvents(locked);
+}
+
+function applySettings() {
+  nativeTheme.themeSource = store.data.theme;
+  syncPins();
+  windows().forEach(applyWindow);
+  if (app.isPackaged && !PORTABLE) app.setLoginItemSettings({ openAtLogin: store.data.autostart });
+  buildTray();
+  push();
+}
+
+function change(patch) {
+  const before = JSON.stringify([store.data.stocks.map((s) => s.code), store.data.macros, store.data.interval]);
+  store.set(patch);
+  applySettings();
+  if (JSON.stringify([store.data.stocks.map((s) => s.code), store.data.macros, store.data.interval]) !== before) feed.refresh(true);
+}
+
+function setLocked(v) { locked = v; windows().forEach(applyWindow); buildTray(); push(); }
+function toggleVisible() {
+  const show = !windows().some((w) => w.isVisible());
+  for (const w of windows()) show ? w.showInactive() : w.hide();
+}
+
+function buildTray() {
+  if (!tray) {
+    tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
+    tray.setToolTip('미니시세');
+    tray.on('click', toggleVisible);
+  }
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '위젯 열기', click: openMain },
+    { label: '모두 숨기기 / 보이기', accelerator: 'Ctrl+Alt+H', click: toggleVisible },
+    { label: '클릭 통과', type: 'checkbox', checked: locked, accelerator: 'Ctrl+Alt+L', click: () => setLocked(!locked) },
+    { label: '항상 위에 표시', type: 'checkbox', checked: store.data.onTop, click: () => change({ onTop: !store.data.onTop }) },
+    { type: 'separator' },
+    updateState.phase === 'ready'
+      ? { label: `${updateState.version} 버전으로 다시 시작`, click: () => updater.install() }
+      : { label: '업데이트 확인', enabled: !!updater && updateState.phase !== 'downloading', click: () => updater.check() },
+    { label: `현재 버전 ${app.getVersion()}`, enabled: false },
+    { type: 'separator' },
+    { label: '종료', click: () => app.quit() },
+  ]));
+}
+
+function notifyAlerts() {
+  const { hits, next } = checkAlerts(store.data.stocks, feed.quotes);
+  if (!hits.length) return;
+  store.set({ stocks: next });
+  for (const h of hits) {
+    const n = new Notification({
+      title: `${h.name} ${h.price.toLocaleString('ko-KR')}원`,
+      body: `목표가 ${h.target.toLocaleString('ko-KR')}원 ${h.dir === 'above' ? '이상으로 올랐어요' : '이하로 내렸어요'}`,
+      icon: ICON,
+    });
+    n.on('click', openMain);
+    n.show();
+  }
+}
+
+// 요청이 우리 화면에서 온 것인지 확인한다
+const trusted = (e) => windows().some((w) => w.webContents === e.sender);
+
+ipcMain.handle('init', (e) => trusted(e) && { ...state(), update: updateState, version: app.getVersion(), macroList: MACROS, canUpdate: !!updater });
+ipcMain.handle('set', (e, patch) => { if (trusted(e) && patch && typeof patch === 'object') change(patch); });
+ipcMain.handle('search', async (e, q) => {
+  if (!trusted(e) || typeof q !== 'string' || !q.trim()) return [];
+  return client.search(q.trim().slice(0, 40));
+});
+ipcMain.on('action', (e, name, arg) => {
+  if (!trusted(e)) return;
+  if (name === 'hide') main.hide();
+  if (name === 'lock') setLocked(true);
+  if (name === 'refresh') feed.refresh(true);
+  if (name === 'check-update') updater?.check();
+  if (name === 'install-update') updater?.install();
+  if (name === 'open' && /^[0-9A-Z]{6}$/.test(arg)) shell.openExternal(`https://stock.naver.com/domestic/stock/${arg}`);
+});
+
+async function launchUpdate() {
+  if (!app.isPackaged || PORTABLE) return false;
+  const { autoUpdater } = require('electron-updater');
+  updater = new Updater({
+    autoUpdater, dir: app.getPath('userData'), version: app.getVersion(),
+    onState: (s) => {
+      updateState = s;
+      send('update', s);
+      if (tray) buildTray();
+      if (splash && !splash.isDestroyed() && s.phase === 'downloading') {
+        splash.webContents.executeJavaScript(`show(${JSON.stringify(String(s.version))}, ${Number(s.percent) || 0})`).catch(() => {});
+        if (!splash.isVisible()) splash.show();
+      }
+    },
+  });
+  splash = new BrowserWindow({ width: 320, height: 132, frame: false, resizable: false, show: false, icon: ICON, center: true, webPreferences: { sandbox: true } });
+  await splash.loadFile(path.join(__dirname, 'ui', 'splash.html'));
+  const installing = await updater.runAtLaunch();
+  setInterval(() => { if (updateState.phase !== 'ready' && updateState.phase !== 'downloading') updater.check(); }, 4 * 3600e3);
+  return installing;
+}
+
+app.on('second-instance', () => { if (store) openMain(); });
+app.on('window-all-closed', () => {});
+app.on('before-quit', () => { quitting = true; feed?.stop(); if (store) store.flush(); });
+
+app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null);
+  store = new Store(app.getPath('userData'), MACROS.map((m) => m.id));
+  nativeTheme.themeSource = store.data.theme;
+  if (await launchUpdate()) return;
+  feed = new Feed(client, () => store.data, (fresh) => { if (fresh) notifyAlerts(); push(); });
+  openMain();
+  applySettings();
+  splash?.destroy();
+  globalShortcut.register('Control+Alt+H', toggleVisible);
+  globalShortcut.register('Control+Alt+L', () => setLocked(!locked));
+  feed.start();
+});
