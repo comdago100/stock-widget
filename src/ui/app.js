@@ -86,7 +86,7 @@ function chart(code) {
     if (loading || !on) return;
     loading = true;
     const id = ++token;
-    const r = await api.chart(code, tf, Math.max(need, base.length));
+    const r = await api.chart(code, tf, Math.max(need, base.length, tf === 'D' ? Math.ceil(svg.clientWidth / step) : 0));
     if (id !== token) return;
     loading = false; loadedAt = Date.now(); failed = !r;
     if (r) {
@@ -133,7 +133,8 @@ function chart(code) {
       const cx = x0 + at * step + step / 2;
       svg.append(s('line', { x1: cx, x2: cx, y1: 0, y2: H, stroke: css('ink'), 'stroke-width': 1, opacity: .4 }));
       read.textContent = `${when(c.date)}  시 ${won(c.open)}  고 ${won(c.high)}  저 ${won(c.low)}  종 ${won(c.close)}  ${vol(c.volume)}`;
-    } else if (left === 0 && offset > 0) read.textContent = loading ? '더 과거를 불러오는 중' : `${when(rows[0].date)}부터의 기록입니다. 더 과거는 없어요.`;
+    } else if (n < fit && loading) read.textContent = '더 과거를 불러오는 중';
+    else if (left === 0 && offset > 0) read.textContent = loading ? '더 과거를 불러오는 중' : `${when(rows[0].date)}부터의 기록입니다. 더 과거는 없어요.`;
     else read.textContent = `${when(rows[0].date)} ~ ${when(rows[n - 1].date)}  최고 ${won(hi)}  최저 ${won(lo)}`;
     read.title = read.textContent;
     latest.hidden = offset < 1;
