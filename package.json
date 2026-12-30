@@ -1,6 +1,6 @@
 {
   "name": "stock-widget",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "devDependencies": {
     "cross-env": "^10.1.0",
@@ -12,7 +12,7 @@
     "electron-updater": "^6.8.11"
   },
   "main": "src/main.js",
-  "productName": "미니시세",
+  "productName": "개미굴",
   "description": "바탕화면 주식 미니위젯",
   "author": "comdago100",
   "license": "UNLICENSED",
@@ -46,13 +46,13 @@
         }
       ],
       "icon": "build/icon.png",
-      "executableName": "MiniSise"
+      "executableName": "Gaemigul"
     },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "MiniSise-Setup-${version}.${ext}",
-      "shortcutName": "미니시세",
+      "artifactName": "Gaemigul-Setup-${version}.${ext}",
+      "shortcutName": "개미굴",
       "createDesktopShortcut": true
     },
     "publish": {
@@ -61,7 +61,7 @@
       "repo": "stock-widget"
     },
     "portable": {
-      "artifactName": "MiniSise-Trial-${version}.${ext}"
+      "artifactName": "Gaemigul-Trial-${version}.${ext}"
     }
   }
 }

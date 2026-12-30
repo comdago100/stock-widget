@@ -273,7 +273,7 @@ const shell = h('div', { class: 'shell' });
 
 function show(p) {
   panel = p;
-  if (!p) { shell.replaceChildren(h('div', { class: 'bar' }, status, iconBtn('add', '종목 추가', () => show('add')), expandBtn, iconBtn('gear', '설정', () => show('settings')), iconBtn('hide', '숨기기, 백그라운드에서 계속 실행 (Ctrl+Alt+H)', () => api.action('hide'))), macros, list, foot); render(); return; }
+  if (!p) { shell.replaceChildren(h('div', { class: 'bar' }, h('strong', { class: 'brand' }, '개미굴'), status, iconBtn('add', '종목 추가', () => show('add')), expandBtn, iconBtn('gear', '설정', () => show('settings')), iconBtn('hide', '숨기기, 백그라운드에서 계속 실행 (Ctrl+Alt+H)', () => api.action('hide'))), macros, list, foot); render(); return; }
   const [title, body] = p === 'add' ? ['종목 추가', addPanel()] : p === 'settings' ? ['설정', settingsPanel()] : editPanel(p.edit);
   shell.replaceChildren(h('div', { class: 'bar' }, iconBtn('back', '돌아가기', () => show(null)), h('h1', {}, title)), body, foot);
   body.querySelector('input')?.focus();

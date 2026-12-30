@@ -107,3 +107,6 @@ input[type=search] { width: 100%; font-size: 14px; } .field input[type=text] { w
 .field > button { background: var(--fill); font-size: 12.5px; }
 svg.chart:focus { outline: none; } svg.chart:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .stock.wide { grid-column: 1 / -1; }
+.brand { font-size: 15px; font-weight: 760; letter-spacing: -.03em; margin-right: 10px; flex: none; }
+.bar .status { padding-left: 4px; gap: 6px; } .bar .status::before { flex: none; } .brand { margin-right: 5px; }
+@media (max-width: 345px) { .bar .status { font-size: 11px; } .bar { padding-right: 5px; } }

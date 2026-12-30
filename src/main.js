@@ -1,4 +1,5 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, net, nativeTheme, globalShortcut, Notification, screen, shell, nativeImage } = require('electron');
+const fs = require('node:fs');
 const path = require('node:path');
 const { MACROS, createClient } = require('./naver');
 const { Store } = require('./store');
@@ -10,6 +11,15 @@ const { Updater } = require('./updater');
 
 const DEV = !app.isPackaged;
 if (DEV && process.env.WIDGET_DATA) app.setPath('userData', process.env.WIDGET_DATA);
+// 앱 이름이 바뀌어도 설정은 같은 자리에 두고, 예전 이름으로 저장한 관심 종목을 가져온다
+else {
+  const dir = path.join(app.getPath('appData'), 'stock-widget'), old = path.join(app.getPath('appData'), '미니시세', 'settings.json');
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    if (!fs.existsSync(path.join(dir, 'settings.json')) && fs.existsSync(old)) fs.copyFileSync(old, path.join(dir, 'settings.json'));
+  } catch (e) { console.error('이전 설정을 가져오지 못했어요', e.message); }
+  app.setPath('userData', dir);
+}
 if (!app.requestSingleInstanceLock()) app.quit();
 app.setAppUserModelId('com.comdago100.stockwidget');
 
@@ -67,7 +77,7 @@ function hideMain() {
   main.hide();
   if (store.data.trayHint) return;
   store.set({ trayHint: true });
-  new Notification({ title: '백그라운드에서 실행 중', body: '목표가 알림은 계속 옵니다. 다시 보려면 작업 표시줄 오른쪽의 미니시세 아이콘을 누르세요.', icon: ICON }).show();
+  new Notification({ title: '백그라운드에서 실행 중', body: '목표가 알림은 계속 옵니다. 다시 보려면 작업 표시줄 오른쪽의 개미굴 아이콘을 누르세요.', icon: ICON }).show();
 }
 
 function trayTip() {
@@ -75,7 +85,7 @@ function trayTip() {
     const q = feed.quotes[s.code];
     return q ? `${s.name.slice(0, 12)} ${q.price.toLocaleString('ko-KR')} (${q.rate > 0 ? '+' : ''}${(q.rate ?? 0).toFixed(2)}%)` : null;
   }).filter(Boolean);
-  tray?.setToolTip(['미니시세', ...rows].join('\n').slice(0, 127));
+  tray?.setToolTip(['개미굴', ...rows].join('\n').slice(0, 127));
 }
 
 function syncPins() {
@@ -128,7 +138,7 @@ function toggleVisible() {
 function buildTray() {
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
-    tray.setToolTip('미니시세');
+    tray.setToolTip('개미굴');
     tray.on('click', toggleVisible);
   }
   tray.setContextMenu(Menu.buildFromTemplate([
