@@ -51,11 +51,27 @@ function onScreen(b) {
 function openMain() {
   if (main && !main.isDestroyed()) { main.show(); return; }
   const a = screen.getPrimaryDisplay().workArea;
-  const b = onScreen(store.data.bounds) ? store.data.bounds : { width: 340, height: 480, x: a.x + a.width - 360, y: a.y + 20 };
+  const b = onScreen(store.data.bounds) ? store.data.bounds : { width: 360, height: 560, x: a.x + a.width - 380, y: a.y + 20 };
   main = openWindow({ ...b, minWidth: 280, minHeight: 160 }, {});
   const save = () => { if (!main.isDestroyed()) store.set({ bounds: main.getBounds() }); };
   main.on('moved', save); main.on('resized', save); main.on('move', save); main.on('resize', save);
-  main.on('close', (e) => { if (!quitting) { e.preventDefault(); main.hide(); } });
+  main.on('close', (e) => { if (!quitting) { e.preventDefault(); hideMain(); } });
+}
+
+// 창을 닫아도 앱은 트레이에 남아 시세와 목표가 알림을 계속 돌린다
+function hideMain() {
+  main.hide();
+  if (store.data.trayHint) return;
+  store.set({ trayHint: true });
+  new Notification({ title: '백그라운드에서 실행 중', body: '목표가 알림은 계속 옵니다. 다시 보려면 작업 표시줄 오른쪽의 미니시세 아이콘을 누르세요.', icon: ICON }).show();
+}
+
+function trayTip() {
+  const rows = store.data.stocks.slice(0, 3).map((s) => {
+    const q = feed.quotes[s.code];
+    return q ? `${s.name.slice(0, 12)} ${q.price.toLocaleString('ko-KR')} (${q.rate > 0 ? '+' : ''}${(q.rate ?? 0).toFixed(2)}%)` : null;
+  }).filter(Boolean);
+  tray?.setToolTip(['미니시세', ...rows].join('\n').slice(0, 127));
 }
 
 function syncPins() {
@@ -64,8 +80,8 @@ function syncPins() {
     if (pins.has(code)) continue;
     const a = screen.getPrimaryDisplay().workArea;
     const n = pins.size;
-    const at = p.x !== null && onScreen(p) ? { x: p.x, y: p.y } : { x: a.x + 24 + (n % 4) * 264, y: a.y + 24 + Math.floor(n / 4) * 250 };
-    const w = openWindow({ width: 250, height: 236, resizable: false, ...at }, { pin: code });
+    const at = p.x !== null && onScreen(p) ? { x: p.x, y: p.y } : { x: a.x + 24 + (n % 4) * 284, y: a.y + 24 + Math.floor(n / 4) * 276 };
+    const w = openWindow({ width: 270, height: 262, resizable: false, ...at }, { pin: code });
     pins.set(code, w);
     w.on('move', () => {
       if (w.isDestroyed() || !store.data.pins[code]) return;
@@ -150,7 +166,7 @@ ipcMain.handle('search', async (e, q) => {
 });
 ipcMain.on('action', (e, name, arg) => {
   if (!trusted(e)) return;
-  if (name === 'hide') main.hide();
+  if (name === 'hide') hideMain();
   if (name === 'lock') setLocked(true);
   if (name === 'refresh') feed.refresh(true);
   if (name === 'check-update') updater?.check();
@@ -189,7 +205,7 @@ app.whenReady().then(async () => {
   store = new Store(app.getPath('userData'), MACROS.map((m) => m.id));
   nativeTheme.themeSource = store.data.theme;
   if (await launchUpdate()) return;
-  feed = new Feed(client, () => store.data, (fresh) => { if (fresh) notifyAlerts(); push(); });
+  feed = new Feed(client, () => store.data, (fresh) => { if (fresh) { notifyAlerts(); trayTip(); } push(); });
   openMain();
   applySettings();
   splash?.destroy();

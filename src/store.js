@@ -12,6 +12,7 @@ const DEFAULTS = {
   interval: 5, // 초
   onTop: true,
   autostart: false,
+  trayHint: false, // 백그라운드 안내를 이미 보여줬는지
   bounds: null,
   pins: {}, // 떼어낸 미니위젯 { code: {x, y} }
 };
@@ -37,7 +38,7 @@ function normalize(raw, macroIds) {
   s.bg = clamp(s.bg, 0, 100, 88);
   s.opacity = clamp(s.opacity, 20, 100, 100);
   s.interval = clamp(s.interval, 3, 60, 5);
-  for (const k of ['detail', 'onTop', 'autostart']) s[k] = !!s[k];
+  for (const k of ['detail', 'onTop', 'autostart', 'trayHint']) s[k] = !!s[k];
   const pins = {};
   for (const [c, p] of Object.entries(s.pins ?? {})) {
     if (seen.has(c)) pins[c] = { x: Number.isFinite(p?.x) ? p.x : null, y: Number.isFinite(p?.y) ? p.y : null };

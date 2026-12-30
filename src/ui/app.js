@@ -45,17 +45,17 @@ function vol(n) {
 const afterHours = (q) => q?.over?.status === 'OPEN' && q.over.session !== 'REGULAR_MARKET';
 const css = (v) => `var(--${v})`;
 
-/* ---------- 오늘 하루를 눕힌 봉으로: 선은 저가~고가, 막대는 시가~현재가 ---------- */
+/* ---------- 오늘의 가격 폭: 회색은 저가~고가, 색 막대는 시가~현재가, 점은 현재가 ---------- */
 function drawRange(svg, q) {
   svg.replaceChildren();
   if (!q?.high || !q.low || !q.open) return;
-  const W = 72, x = (v) => (q.high === q.low ? W / 2 : 2 + ((v - q.low) / (q.high - q.low)) * (W - 4));
+  const W = 64, x = (v) => (q.high === q.low ? W / 2 : 4 + ((v - q.low) / (q.high - q.low)) * (W - 8));
   const color = q.price > q.open ? css('up') : q.price < q.open ? css('down') : css('soft');
-  const a = Math.min(x(q.open), x(q.price)), b = Math.max(x(q.open), x(q.price));
+  const line = (a, b, stroke) => s('line', { x1: a, x2: b, y1: 8, y2: 8, stroke, 'stroke-width': 4, 'stroke-linecap': 'round' });
   svg.append(
     s('title', {}, document.createTextNode(`저가 ${won(q.low)}, 시가 ${won(q.open)}, 현재가 ${won(q.price)}, 고가 ${won(q.high)}`)),
-    s('line', { x1: 2, x2: W - 2, y1: 9, y2: 9, stroke: color, 'stroke-width': 2, 'stroke-linecap': 'round', opacity: .5 }),
-    s('rect', { x: a, y: 4, width: Math.max(2, b - a), height: 10, rx: 1.5, fill: color }),
+    line(2, W - 2, css('track')), line(x(q.open), x(q.price), color),
+    s('circle', { cx: x(q.price), cy: 8, r: 5, fill: color, stroke: 'rgb(var(--surface))', 'stroke-width': 2 }),
   );
 }
 
@@ -68,8 +68,8 @@ function chart() {
     const W = svg.clientWidth, H = svg.clientHeight;
     svg.replaceChildren();
     if (!W || !data.length) { read.textContent = data.length ? '' : '일봉을 불러오는 중'; return; }
-    const n = Math.min(data.length, Math.floor(W / 6)), rows = data.slice(-n);
-    const step = W / n, bw = Math.max(2, step - 2), PH = H - 26;
+    const n = Math.min(data.length, Math.floor((W - 50) / 5)), rows = data.slice(-n);
+    const TW = 50, step = (W - TW) / n, bw = Math.max(2, step - 2), PH = H - 28;
     const hi = Math.max(...rows.map((c) => c.high)), lo = Math.min(...rows.map((c) => c.low));
     const mv = Math.max(1, ...rows.map((c) => c.volume));
     const y = (v) => (hi === lo ? PH / 2 : 2 + ((hi - v) / (hi - lo)) * (PH - 4));
@@ -78,10 +78,17 @@ function chart() {
       const top = y(Math.max(c.open, c.close)), vh = Math.max(1, (c.volume / mv) * 20);
       svg.append(
         s('line', { x1: cx, x2: cx, y1: y(c.high), y2: y(c.low), stroke: color, 'stroke-width': 1 }),
-        s('rect', { x: cx - bw / 2, y: top, width: bw, height: Math.max(1, y(Math.min(c.open, c.close)) - top), fill: color }),
-        s('rect', { x: cx - bw / 2, y: H - vh, width: bw, height: vh, fill: css('soft'), opacity: .55 }),
+        s('rect', { x: cx - bw / 2, y: top, width: bw, rx: .8, height: Math.max(1, y(Math.min(c.open, c.close)) - top), fill: color }),
+        s('rect', { x: cx - bw / 2, y: H - vh, width: bw, height: vh, rx: .8, fill: css('soft'), opacity: .42 }),
       );
     });
+    const last = rows[n - 1], ly = y(last.close), lc = last.close >= last.open ? css('up') : css('down');
+    const ty = Math.min(PH - 8, Math.max(8, ly));
+    svg.append(
+      s('line', { x1: 0, x2: W - TW + 2, y1: ly, y2: ly, stroke: lc, 'stroke-width': 1, 'stroke-dasharray': '2 3', opacity: .7 }),
+      s('rect', { x: W - TW + 4, y: ty - 8, width: TW - 4, height: 16, rx: 5, fill: lc }),
+      s('text', { x: W - TW / 2 + 2, y: ty + 3.5, 'text-anchor': 'middle' }, document.createTextNode(won(last.close))),
+    );
     const pick = rows[hover];
     if (pick) {
       const cx = hover * step + step / 2;
@@ -92,7 +99,7 @@ function chart() {
     svg.setAttribute('aria-label', `일봉 ${n}일, 최고 ${won(hi)}원, 최저 ${won(lo)}원`);
     svg._n = n;
   }
-  svg.addEventListener('mousemove', (e) => { const i = Math.floor((e.offsetX / svg.clientWidth) * (svg._n || 1)); if (i !== hover) { hover = i; draw(); } });
+  svg.addEventListener('mousemove', (e) => { const i = Math.floor((e.offsetX / (svg.clientWidth - 50)) * (svg._n || 1)); if (i !== hover) { hover = i; draw(); } });
   svg.addEventListener('mouseleave', () => { hover = -1; draw(); });
   new ResizeObserver(draw).observe(svg);
   return { el: h('div', { class: 'chart-box' }, read, svg), set: (d) => { data = d ?? []; draw(); } };
@@ -102,7 +109,7 @@ function chart() {
 function makeCard(code) {
   const name = h('div', { class: 'name' }), sub = h('div', { class: 'sub' });
   const price = h('div', { class: 'price' }), rate = h('div', { class: 'rate' });
-  const range = s('svg', { class: 'range', viewBox: '0 0 72 18' });
+  const range = s('svg', { class: 'range', viewBox: '0 0 64 16' });
   const rowKids = [h('div', { style: 'min-width:0' }, name, sub), range, h('div', { class: 'now' }, price, rate)];
   const row = PIN ? h('div', { class: 'row' }, rowKids) : h('button', { class: 'row', onclick: toggle, onkeydown: keyMove }, rowKids);
   const dd = Array.from({ length: 4 }, () => h('dd'));
@@ -115,7 +122,8 @@ function makeCard(code) {
       h('button', { onclick: () => show({ edit: code }) }, '알림과 보유'),
       h('button', { onclick: () => api.action('open', code) }, '네이버 증권'),
       h('button', { class: 'last', onclick: () => api.set({ stocks: S.settings.stocks.filter((x) => x.code !== code) }) }, '삭제')));
-  const el = h('div', { class: 'stock' }, row, detail);
+  const fold = h('div', { class: 'fold' }, detail);
+  const el = h('div', { class: 'stock' }, row, fold);
   let last = null;
 
   function toggle() { open.has(code) ? open.delete(code) : open.add(code); render(); }
@@ -160,14 +168,14 @@ function makeCard(code) {
       else if (st.above || st.below) text = `알림 ${[st.above && `${won(st.above)} 이상`, st.below && `${won(st.below)} 이하`].filter(Boolean).join(', ')}`;
       sub.textContent = text; sub.title = text;
       price.textContent = q ? won(q.price) : '–';
-      price.className = `price ${dir(q?.change)}`;
+      price.classList.remove('tick-up', 'tick-down');
       if (q && last !== null && q.price !== last) { void price.offsetWidth; price.classList.add(q.price > last ? 'tick-up' : 'tick-down'); }
       if (q) last = q.price;
       rate.className = `rate ${dir(q?.change)}`;
       rate.textContent = q ? `${arrow(q.change)}${won(Math.abs(q.change ?? 0))} ${pct(q.rate)}` : '';
       drawRange(range, q);
       const on = !!PIN || S.settings.detail || open.has(code);
-      detail.hidden = !on;
+      fold.classList.toggle('on', on); fold.inert = !on;
       if (!PIN) row.setAttribute('aria-expanded', on);
       if (on) {
         [won(q?.open), won(q?.high), won(q?.low), vol(q?.volume)].forEach((v, i) => { dd[i].textContent = v; });
@@ -189,7 +197,7 @@ const shell = h('div', { class: 'shell' });
 
 function show(p) {
   panel = p;
-  if (!p) { shell.replaceChildren(h('div', { class: 'bar' }, status, iconBtn('add', '종목 추가', () => show('add')), expandBtn, iconBtn('gear', '설정', () => show('settings')), iconBtn('hide', '숨기기 (Ctrl+Alt+H)', () => api.action('hide'))), macros, list, foot); render(); return; }
+  if (!p) { shell.replaceChildren(h('div', { class: 'bar' }, status, iconBtn('add', '종목 추가', () => show('add')), expandBtn, iconBtn('gear', '설정', () => show('settings')), iconBtn('hide', '숨기기, 백그라운드에서 계속 실행 (Ctrl+Alt+H)', () => api.action('hide'))), macros, list, foot); render(); return; }
   const [title, body] = p === 'add' ? ['종목 추가', addPanel()] : p === 'settings' ? ['설정', settingsPanel()] : editPanel(p.edit);
   shell.replaceChildren(h('div', { class: 'bar' }, iconBtn('back', '돌아가기', () => show(null)), h('h1', {}, title)), body, foot);
   body.querySelector('input')?.focus();
@@ -249,10 +257,15 @@ function settingsPanel() {
     field('클릭 통과', h('button', { onclick: () => api.action('lock') }, '켜기')),
     h('p', { class: 'note' }, '켜면 위젯 뒤의 창을 누를 수 있어요. Ctrl+Alt+L로 다시 끕니다.'),
     h('h2', {}, '지표'),
-    h('div', { class: 'checks' }, macroList.map((m) => h('label', {}, h('input', { type: 'checkbox', checked: S.settings.macros.includes(m.id), onchange: (e) => {
-      const on = new Set(S.settings.macros); e.target.checked ? on.add(m.id) : on.delete(m.id);
-      api.set({ macros: macroList.map((x) => x.id).filter((id) => on.has(id)) });
-    } }), m.name))),
+    h('div', { class: 'checks' }, macroList.map((m) => {
+      const b = h('button', { 'aria-pressed': String(S.settings.macros.includes(m.id)), onclick: () => {
+        const on = new Set(S.settings.macros); on.has(m.id) ? on.delete(m.id) : on.add(m.id);
+        b.setAttribute('aria-pressed', String(on.has(m.id)));
+        S.settings.macros = macroList.map((x) => x.id).filter((id) => on.has(id));
+        api.set({ macros: S.settings.macros });
+      } }, m.name);
+      return b;
+    })),
     h('h2', {}, '앱'),
     field('시세 갱신', sel),
     canUpdate ? check('autostart', '윈도우 시작 시 실행') : null,
@@ -312,6 +325,7 @@ function render() {
   renderFoot();
   if (panel) return;
   status.textContent = statusText();
+  status.classList.toggle('live', !S.error && /장중|시간외/.test(status.textContent));
   const label = S.settings.detail ? '모두 접기' : '모두 펼치기';
   expandBtn.title = label; expandBtn.setAttribute('aria-label', label);
   expandBtn.setAttribute('aria-pressed', S.settings.detail);
