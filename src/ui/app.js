@@ -292,7 +292,7 @@ function statusText() {
   const q = Object.values(S.quotes)[0] ?? Object.values(S.macros)[0];
   if (!S.updatedAt) return '시세를 불러오는 중';
   const t = new Date(S.updatedAt).toTimeString().slice(0, 8);
-  return `${q?.status === 'OPEN' ? '장중' : afterHours(q) ? '시간외' : '장 마감'} ${t}`;
+  return `${afterHours(q) ? '시간외' : q?.status === 'OPEN' ? '장중' : '장 마감'} ${t}`;
 }
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 function applyLook() {
