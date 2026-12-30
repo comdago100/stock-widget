@@ -3,6 +3,8 @@ const path = require('node:path');
 const { MACROS, createClient } = require('./naver');
 const { Store } = require('./store');
 const { Feed } = require('./feed');
+const { Charts } = require('./charts');
+const { FRAMES } = require('./ui/candles');
 const { checkAlerts } = require('./alerts');
 const { Updater } = require('./updater');
 
@@ -25,6 +27,8 @@ async function fetchJson(url) {
   return r.json();
 }
 const client = DEV && process.env.WIDGET_SAMPLE ? require('../test/sample').client : createClient(fetchJson);
+
+const charts = new Charts(client);
 
 const windows = () => [main, ...pins.values()].filter((w) => w && !w.isDestroyed());
 const send = (name, v) => { for (const w of windows()) w.webContents.send(name, v); };
@@ -80,8 +84,8 @@ function syncPins() {
     if (pins.has(code)) continue;
     const a = screen.getPrimaryDisplay().workArea;
     const n = pins.size;
-    const at = p.x !== null && onScreen(p) ? { x: p.x, y: p.y } : { x: a.x + 24 + (n % 4) * 284, y: a.y + 24 + Math.floor(n / 4) * 276 };
-    const w = openWindow({ width: 270, height: 262, resizable: false, ...at }, { pin: code });
+    const at = p.x !== null && onScreen(p) ? { x: p.x, y: p.y } : { x: a.x + 24 + (n % 4) * 304, y: a.y + 24 + Math.floor(n / 4) * 306 };
+    const w = openWindow({ width: 290, height: 292, resizable: false, ...at }, { pin: code });
     pins.set(code, w);
     w.on('move', () => {
       if (w.isDestroyed() || !store.data.pins[code]) return;
@@ -163,6 +167,13 @@ ipcMain.handle('set', (e, patch) => { if (trusted(e) && patch && typeof patch ==
 ipcMain.handle('search', async (e, q) => {
   if (!trusted(e) || typeof q !== 'string' || !q.trim()) return [];
   return client.search(q.trim().slice(0, 40));
+});
+ipcMain.handle('chart', async (e, code, tf, need) => {
+  if (!trusted(e) || !store.data.stocks.some((s) => s.code === code) || !FRAMES.some(([k]) => k === tf)) return null;
+  try { return await charts.get(code, tf, Math.min(10000, Math.max(60, Number(need) || 60))); } catch (err) {
+    console.error('차트 조회 실패:', code, tf, err.message);
+    return null;
+  }
 });
 ipcMain.on('action', (e, name, arg) => {
   if (!trusted(e)) return;

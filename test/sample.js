@@ -4,6 +4,14 @@ const M = { KOSPI: 4000, KOSDAQ: 900, KPI200: 560, FX_USDKRW: 1450, FX_JPYKRW: 9
 const r = (a) => (Math.random() - 0.5) * a;
 const day = new Date().toISOString();
 const st = {};
+function walk(c, n, skip, ms, len) {
+  let p = (BASE[c]?.[1] ?? 50000) * .9; const out = [];
+  for (let i = n - 1 + skip; i >= skip; i--) {
+    const o = p, cl = p * (1 + r(.04) + .002), date = new Date(Date.now() - i * ms).toISOString().replace(/[-T:]/g, '').slice(0, len);
+    out.push({ date, open: Math.round(o), close: Math.round(cl), high: Math.round(Math.max(o, cl) * 1.01), low: Math.round(Math.min(o, cl) * .99), volume: 5e6 + Math.random() * 1e7 }); p = cl;
+  }
+  return out;
+}
 const client = {
   stocks: async (codes) => Object.fromEntries(codes.map((c, i) => {
     const b = BASE[c]?.[1] ?? 50000, o = b * (1 + (i % 2 ? .008 : -.004));
@@ -13,14 +21,9 @@ const client = {
   })),
   indices: async (ids) => Object.fromEntries(ids.map((i) => [i, { price: M[i] * (1 + r(.004)), rate: r(2), status: 'OPEN' }])),
   marketIndex: async (_k, id) => ({ price: M[id] * (1 + r(.004)), rate: r(1) }),
-  daily: async (c) => {
-    let p = (BASE[c]?.[1] ?? 50000) * .85; const out = [];
-    for (let i = 60; i > 0; i--) {
-      const o = p, cl = p * (1 + r(.04) + .003), d = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
-      out.push({ date: d, open: Math.round(o), close: Math.round(cl), high: Math.round(Math.max(o, cl) * 1.01), low: Math.round(Math.min(o, cl) * .99), volume: 5e6 + Math.random() * 1e7 }); p = cl;
-    }
-    return out;
-  },
+  daily: async (c, page) => ({ rows: page > 5 ? [] : walk(c, 60, (page - 1) * 60 + 1, 864e5, 8), count: page > 5 ? 0 : 60 }),
+  candles: async (c, tf) => walk(c, 110, 0, { W: 7, M: 30, Y: 365 }[tf] * 864e5, 8),
+  minutes: async (c) => walk(c, 700, 0, 60e3, 12).map((r, i) => ({ ...r, volume: (i + 1) * 1000 })),
   search: async (q) => Object.entries(BASE).filter(([c, [n]]) => c.includes(q) || n.includes(q)).map(([code, [name]]) => ({ code, name, market: '코스피' })),
 };
 module.exports = { client };

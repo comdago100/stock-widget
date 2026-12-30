@@ -64,6 +64,11 @@ svg.range { width: 64px; height: 16px; display: block; overflow: visible; }
 .chart-box { margin-top: 10px; }
 .chart-read { font-size: 11px; color: var(--soft); height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 svg.chart { width: 100%; height: 118px; display: block; }
+svg.chart { cursor: grab; touch-action: none; border-radius: 6px; } svg.chart.grab { cursor: grabbing; }
+.chart-top { display: flex; align-items: center; justify-content: space-between; margin: 0 -4px 3px; }
+.frames { display: flex; gap: 1px; } .frames button { padding: 3px 8px; font-size: 12px; color: var(--soft); }
+.frames button[aria-pressed=true] { background: var(--fill); color: var(--ink); font-weight: 680; }
+.latest { padding: 3px 8px; font-size: 12px; color: var(--focus); font-weight: 640; }
 svg.chart text { text-shadow: none; font-size: 10px; font-weight: 650; fill: rgb(var(--surface)); }
 .acts { display: flex; gap: 6px; padding: 8px 0 12px; }
 .acts button { font-size: 12px; background: var(--fill); padding: 5px 10px; } .acts button:hover { background: var(--track); }
@@ -98,3 +103,4 @@ input[type=search] { width: 100%; font-size: 14px; } .field input[type=text] { w
 .pin svg.chart { height: 100px; }
 [hidden] { display: none !important; }
 .field > button { background: var(--fill); font-size: 12.5px; }
+svg.chart:focus { outline: none; } svg.chart:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

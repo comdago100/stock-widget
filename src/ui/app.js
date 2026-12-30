@@ -59,22 +59,61 @@ function drawRange(svg, q) {
   );
 }
 
-/* ---------- 일봉 + 거래량 ---------- */
-function chart() {
+/* ---------- 봉 차트 + 거래량: 끌면 과거, Ctrl+휠로 확대 ---------- */
+const TAG = 50;
+function when(d) {
+  const day = `${d.slice(0, 4)}.${d.slice(4, 6)}.${d.slice(6, 8)}`;
+  return d.length > 8 ? `${d.slice(4, 6)}.${d.slice(6, 8)} ${d.slice(8, 10)}:${d.slice(10, 12)}` : day;
+}
+function chart(code) {
   const read = h('div', { class: 'chart-read' });
-  const svg = s('svg', { class: 'chart', role: 'img' });
-  let data = [], hover = -1;
+  const svg = s('svg', { class: 'chart', role: 'img', tabindex: 0 });
+  const latest = h('button', { class: 'latest', hidden: true, onclick: () => { offset = 0; draw(); } }, '최신으로');
+  let tf = 'D', base = [], end = false, quote = null, loading = false, failed = false, on = false;
+  let offset = 0, step = 5.2, hover = -1, drag = null, loadedAt = 0, token = 0;
+
+  const tabs = h('div', { class: 'frames', role: 'group', 'aria-label': '봉 종류' }, Candles.FRAMES.map(([k, t]) => h('button', { 'data-tf': k, onclick: () => {
+    pick(k);
+    api.set({ stocks: S.settings.stocks.map((x) => (x.code === code ? { ...x, tf: k } : x)) });
+  } }, t)));
+  function mark() { for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.tf === tf)); }
+  function pick(k) {
+    if (k === tf) return;
+    tf = k; base = []; end = false; offset = 0; hover = -1; loadedAt = 0; failed = false; loading = false; token++;
+    mark(); draw(); load(0);
+  }
+  async function load(need) {
+    if (loading || !on) return;
+    loading = true;
+    const id = ++token;
+    const r = await api.chart(code, tf, Math.max(need, base.length));
+    if (id !== token) return;
+    loading = false; loadedAt = Date.now(); failed = !r;
+    if (r) {
+      // 과거를 보는 중에 새 봉이 생기면 보던 자리를 지킨다
+      const seen = base[base.length - 1]?.date;
+      const added = seen && offset ? r.candles.filter((c) => c.date > seen).length : 0;
+      base = r.candles; end = r.end; offset += added;
+    }
+    draw();
+  }
+
   function draw() {
     const W = svg.clientWidth, H = svg.clientHeight;
     svg.replaceChildren();
-    if (!W || !data.length) { read.textContent = data.length ? '' : '일봉을 불러오는 중'; return; }
-    const n = Math.min(data.length, Math.floor((W - 50) / 5)), rows = data.slice(-n);
-    const TW = 50, step = (W - TW) / n, bw = Math.max(2, step - 2), PH = H - 28;
+    if (!W || !on) return;
+    const data = Candles.live(tf, base, quote);
+    if (!data.length) { read.textContent = failed ? '차트를 불러오지 못했어요. 곧 다시 시도합니다.' : loading || !loadedAt ? '차트를 불러오는 중' : '아직 거래 기록이 없어요.'; latest.hidden = true; return; }
+    const fit = Math.max(5, Math.floor((W - TAG) / step));
+    offset = Math.max(0, Math.min(offset, data.length - Math.min(fit, data.length)));
+    const right = data.length - Math.round(offset), left = Math.max(0, right - fit), rows = data.slice(left, right);
+    if (left < fit && !end && !loading && !failed) load(data.length + (tf === 'W' ? 60 : 120));
+    const n = rows.length, x0 = W - TAG - n * step, bw = Math.max(1.5, step - Math.min(2, step * .35)), PH = H - 28;
     const hi = Math.max(...rows.map((c) => c.high)), lo = Math.min(...rows.map((c) => c.low));
     const mv = Math.max(1, ...rows.map((c) => c.volume));
     const y = (v) => (hi === lo ? PH / 2 : 2 + ((hi - v) / (hi - lo)) * (PH - 4));
     rows.forEach((c, i) => {
-      const cx = i * step + step / 2, color = c.close > c.open ? css('up') : c.close < c.open ? css('down') : css('soft');
+      const cx = x0 + i * step + step / 2, color = c.close > c.open ? css('up') : c.close < c.open ? css('down') : css('soft');
       const top = y(Math.max(c.open, c.close)), vh = Math.max(1, (c.volume / mv) * 20);
       svg.append(
         s('line', { x1: cx, x2: cx, y1: y(c.high), y2: y(c.low), stroke: color, 'stroke-width': 1 }),
@@ -82,27 +121,58 @@ function chart() {
         s('rect', { x: cx - bw / 2, y: H - vh, width: bw, height: vh, rx: .8, fill: css('soft'), opacity: .42 }),
       );
     });
-    const last = rows[n - 1], ly = y(last.close), lc = last.close >= last.open ? css('up') : css('down');
+    const now = data[data.length - 1], ly = y(now.close), lc = css({ up: 'up', down: 'down' }[dir(quote?.change)] ?? 'soft');
+    if (now.close <= hi && now.close >= lo) svg.append(s('line', { x1: 0, x2: W - TAG + 2, y1: ly, y2: ly, stroke: lc, 'stroke-width': 1, 'stroke-dasharray': '2 3', opacity: .7 }));
     const ty = Math.min(PH - 8, Math.max(8, ly));
     svg.append(
-      s('line', { x1: 0, x2: W - TW + 2, y1: ly, y2: ly, stroke: lc, 'stroke-width': 1, 'stroke-dasharray': '2 3', opacity: .7 }),
-      s('rect', { x: W - TW + 4, y: ty - 8, width: TW - 4, height: 16, rx: 5, fill: lc }),
-      s('text', { x: W - TW / 2 + 2, y: ty + 3.5, 'text-anchor': 'middle' }, document.createTextNode(won(last.close))),
+      s('rect', { x: W - TAG + 4, y: ty - 8, width: TAG - 4, height: 16, rx: 5, fill: lc }),
+      s('text', { x: W - TAG / 2 + 2, y: ty + 3.5, 'text-anchor': 'middle' }, document.createTextNode(won(now.close))),
     );
-    const pick = rows[hover];
-    if (pick) {
-      const cx = hover * step + step / 2;
+    const at = hover < 0 ? -1 : Math.floor((hover - x0) / step), c = rows[at];
+    if (c && !drag) {
+      const cx = x0 + at * step + step / 2;
       svg.append(s('line', { x1: cx, x2: cx, y1: 0, y2: H, stroke: css('ink'), 'stroke-width': 1, opacity: .4 }));
-      read.textContent = `${+pick.date.slice(4, 6)}/${+pick.date.slice(6)}  시 ${won(pick.open)}  고 ${won(pick.high)}  저 ${won(pick.low)}  종 ${won(pick.close)}  ${vol(pick.volume)}`;
-      read.title = read.textContent;
-    } else read.textContent = `일봉 ${n}일, 최고 ${won(hi)}, 최저 ${won(lo)}`;
-    svg.setAttribute('aria-label', `일봉 ${n}일, 최고 ${won(hi)}원, 최저 ${won(lo)}원`);
-    svg._n = n;
+      read.textContent = `${when(c.date)}  시 ${won(c.open)}  고 ${won(c.high)}  저 ${won(c.low)}  종 ${won(c.close)}  ${vol(c.volume)}`;
+    } else if (left === 0 && offset > 0) read.textContent = loading ? '더 과거를 불러오는 중' : `${when(rows[0].date)}부터의 기록입니다. 더 과거는 없어요.`;
+    else read.textContent = `${when(rows[0].date)} ~ ${when(rows[n - 1].date)}  최고 ${won(hi)}  최저 ${won(lo)}`;
+    read.title = read.textContent;
+    latest.hidden = offset < 1;
+    svg.setAttribute('aria-label', `${Candles.FRAMES.find(([k]) => k === tf)[1]}봉, ${when(rows[0].date)}부터 ${when(rows[n - 1].date)}까지, 최고 ${won(hi)}원, 최저 ${won(lo)}원. 좌우 화살표로 이동`);
   }
-  svg.addEventListener('mousemove', (e) => { const i = Math.floor((e.offsetX / (svg.clientWidth - 50)) * (svg._n || 1)); if (i !== hover) { hover = i; draw(); } });
-  svg.addEventListener('mouseleave', () => { hover = -1; draw(); });
+
+  svg.addEventListener('pointerdown', (e) => { if (e.button) return; svg.setPointerCapture(e.pointerId); drag = { x: e.clientX, from: offset }; svg.classList.add('grab'); });
+  svg.addEventListener('pointermove', (e) => {
+    if (drag) offset = drag.from + (e.clientX - drag.x) / step;
+    else hover = e.offsetX;
+    draw();
+  });
+  const drop = () => { drag = null; offset = Math.round(offset); svg.classList.remove('grab'); draw(); };
+  svg.addEventListener('pointerup', drop); svg.addEventListener('pointercancel', drop);
+  svg.addEventListener('pointerleave', () => { hover = -1; if (!drag) draw(); });
+  svg.addEventListener('wheel', (e) => {
+    if (e.ctrlKey) step = Math.min(18, Math.max(2, step * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+    else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) offset -= (e.deltaX || e.deltaY) / step / 2;
+    else return;
+    e.preventDefault(); draw();
+  }, { passive: false });
+  svg.addEventListener('keydown', (e) => {
+    const move = { ArrowLeft: 10, ArrowRight: -10 }[e.key];
+    if (e.key === 'End') offset = 0; else if (move) offset += move; else return;
+    e.preventDefault(); draw();
+  });
   new ResizeObserver(draw).observe(svg);
-  return { el: h('div', { class: 'chart-box' }, read, svg), set: (d) => { data = d ?? []; draw(); } };
+  mark();
+  return {
+    el: h('div', { class: 'chart-box' }, h('div', { class: 'chart-top' }, tabs, latest), read, svg),
+    set(frame, q, open) {
+      on = open; quote = q;
+      if (!on) return;
+      if (frame !== tf) { pick(frame); return; }
+      const age = Date.now() - loadedAt;
+      if (!loading && age > (failed ? 10e3 : tf.endsWith('m') ? 30e3 : 30 * 60e3)) load(0);
+      if (!drag) draw();
+    },
+  };
 }
 
 /* ---------- 종목 한 줄 ---------- */
@@ -113,7 +183,7 @@ function makeCard(code) {
   const rowKids = [h('div', { style: 'min-width:0' }, name, sub), range, h('div', { class: 'now' }, price, rate)];
   const row = PIN ? h('div', { class: 'row' }, rowKids) : h('button', { class: 'row', onclick: toggle, onkeydown: keyMove }, rowKids);
   const dd = Array.from({ length: 4 }, () => h('dd'));
-  const ch = chart();
+  const ch = chart(code);
   const pinBtn = h('button', { onclick: togglePin });
   const detail = h('div', { class: 'detail' },
     h('dl', { class: 'ohlc' }, ['시가', '고가', '저가', '거래량'].map((t, i) => h('div', {}, h('dt', {}, t), dd[i]))),
@@ -181,8 +251,8 @@ function makeCard(code) {
         [won(q?.open), won(q?.high), won(q?.low), vol(q?.volume)].forEach((v, i) => { dd[i].textContent = v; });
         dd[3].title = q?.volume != null ? `${won(q.volume)}주` : '';
         pinBtn.textContent = S.settings.pins[code] ? '다시 붙이기' : '떼어내기';
-        ch.set(S.daily[code]);
       }
+      ch.set(st.tf, q, on);
     },
   };
 }

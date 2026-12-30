@@ -1,4 +1,4 @@
-const { MACROS, mergeToday } = require('./naver');
+const { MACROS } = require('./naver');
 
 // KST 평일 08:00~20:00 (NXT 포함) 밖에서는 천천히 조회한다
 function marketHours(now = new Date()) {
@@ -10,7 +10,7 @@ function marketHours(now = new Date()) {
 class Feed {
   constructor(client, getSettings, onChange) {
     Object.assign(this, { client, getSettings, onChange });
-    this.quotes = {}; this.macros = {}; this.daily = {}; this.dailyAt = {};
+    this.quotes = {}; this.macros = {};
     this.error = null; this.fails = 0; this.updatedAt = null; this.macroAt = 0; this.gen = 0;
   }
   start() { this.stopped = false; this.refresh(true); }
@@ -49,29 +49,10 @@ class Feed {
       this.fails++; this.error = '시세를 받지 못했어요. 인터넷 연결을 확인해 주세요. 자동으로 다시 시도합니다.';
     } else { this.fails = 0; this.error = null; this.updatedAt = Date.now(); }
     this.onChange(st.status === 'fulfilled');
-    // 다음 조회를 먼저 예약해서 일봉이 느려도 시세가 멈추지 않는다
     this.timer = setTimeout(() => this.loop(gen), this.delay());
-    await this.loadDaily(codes, gen);
-  }
-  async loadDaily(codes, gen) {
-    for (const c of codes) {
-      if (gen !== this.gen) return;
-      if (Date.now() - (this.dailyAt[c] ?? 0) < 30 * 60e3) continue;
-      this.dailyAt[c] = Date.now();
-      try {
-        const d = await this.client.daily(c);
-        if (d.length) this.daily[c] = d;
-        this.onChange(false);
-      } catch (e) {
-        this.dailyAt[c] = Date.now() - 29 * 60e3; // 1분 뒤 재시도
-        console.error('일봉 조회 실패:', c, e.message);
-      }
-    }
   }
   snapshot() {
-    const daily = {};
-    for (const { code } of this.getSettings().stocks) if (this.daily[code]) daily[code] = mergeToday(this.daily[code], this.quotes[code]);
-    return { quotes: this.quotes, macros: this.macros, daily, error: this.error, updatedAt: this.updatedAt };
+    return { quotes: this.quotes, macros: this.macros, error: this.error, updatedAt: this.updatedAt };
   }
 }
 module.exports = { Feed, marketHours };

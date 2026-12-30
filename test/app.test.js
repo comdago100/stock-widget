@@ -5,6 +5,8 @@ const { EventEmitter } = require('node:events');
 const N = require('../src/naver');
 const { normalize, Store } = require('../src/store');
 const { checkAlerts } = require('../src/alerts');
+const C = require('../src/ui/candles');
+const { Charts } = require('../src/charts');
 const { Feed, marketHours } = require('../src/feed');
 const { Updater } = require('../src/updater');
 const ids = N.MACROS.map((m) => m.id);
@@ -22,12 +24,45 @@ test('검색은 국내 6자리 종목만', () => {
   const r = N.parseSearch({ result: { items: [{ code: '005930', name: '삼성전자', typeName: '코스피', nationCode: 'KOR' }, { code: 'AAPL', name: '애플', nationCode: 'USA' }] } });
   assert.deepEqual(r.map((x) => x.code), ['005930']);
 });
-test('오늘 일봉을 현재가로 갱신하거나 새로 붙인다', () => {
-  const c = [{ date: '20261229', close: 1 }];
-  const q = { at: '2026-12-30T10:00:00+09:00', open: 5, high: 9, low: 4, price: 8, volume: 3 };
-  const a = N.mergeToday(c, q);
-  assert.equal(a.length, 2); assert.equal(a[1].close, 8);
-  assert.equal(N.mergeToday(a, { ...q, price: 9 }).length, 2);
+test('현재가를 마지막 봉에 얹는다', () => {
+  const q = { at: '2026-12-30T10:00:00+09:00', status: 'OPEN', open: 5, high: 9, low: 4, price: 8, volume: 3 };
+  const b = (date) => ({ date, open: 6, high: 7, low: 5, close: 6, volume: 10 });
+  assert.equal(C.live('D', [b('20261229')], q).length, 2);
+  assert.equal(C.live('D', [b('20261230')], q)[0].volume, 3);
+  assert.deepEqual(C.live('W', [b('20261229')], q).map((x) => [x.open, x.high, x.low, x.close]), [[6, 9, 4, 8]]);
+  assert.equal(C.live('W', [b('20261225')], q).length, 2);
+  assert.equal(C.live('M', [b('20261201')], q).length, 1);
+  assert.equal(C.live('Y', [b('20260101')], q).length, 1);
+  assert.equal(C.live('1m', [b('202612291959')], q)[0].close, 6);
+});
+test('1분봉 누적 거래량을 풀고 5분봉으로 묶는다', () => {
+  const m = (date, close, volume) => ({ date, open: close, high: close + 1, low: close - 1, close, volume });
+  const r = C.minutes([m('202612291959', 10, 900), m('202612300900', 11, 100), m('202612300904', 15, 150), m('202612300905', 9, 160)]);
+  assert.deepEqual(r.map((x) => x.volume), [900, 100, 50, 10]);
+  const g = C.group('5m', r);
+  assert.equal(g.length, 3); assert.deepEqual([g[1].open, g[1].high, g[1].low, g[1].close, g[1].volume], [11, 16, 10, 15, 150]);
+});
+test('액면분할은 맞추고 작은 종가 차이는 건드리지 않는다', () => {
+  const d = (date, close, change) => ({ date, open: close, high: close, low: close, close, volume: 100, change });
+  const r = C.adjust([d('1', 2600000, 0), d('2', 2650000, 50000), d('3', 51900, -1100), d('4', 52000, 300)]);
+  assert.deepEqual(r.map((x) => x.close), [52000, 53000, 51900, 52000]);
+  assert.equal(r[0].volume, 5000);
+});
+test('과거 일봉은 필요한 만큼만 받고 주봉을 이어 붙인다', async () => {
+  let calls = 0;
+  const day = (i) => new Date(Date.UTC(2026, 11, 30) - i * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+  const bar = (date) => ({ date, open: 1, high: 1, low: 1, close: 1, volume: 1, change: 0 });
+  const ch = new Charts({
+    daily: async (_c, p) => { calls++; const n = p < 5 ? 60 : 10; return { count: n, rows: Array.from({ length: n }, (_, i) => bar(day((p - 1) * 60 + i))).reverse() }; },
+    candles: async () => [bar(day(7)), bar(day(0))],
+  });
+  assert.equal((await ch.get('A', 'D', 60)).candles.length, 60); assert.equal(calls, 1);
+  const two = await ch.get('A', 'D', 100); assert.equal(two.candles.length, 120); assert.equal(calls, 2); assert.equal(two.end, false);
+  const all = await ch.get('A', 'D', 9999); assert.equal(all.candles.length, 250); assert.equal(all.end, true); assert.equal(calls, 5);
+  const w = await ch.get('A', 'W', 100);
+  const keys = w.candles.map((x) => C.key('W', x.date));
+  assert.equal(new Set(keys).size, keys.length); assert.ok(w.candles.length > 30);
+  assert.deepEqual([...w.candles].sort((a, b) => (a.date < b.date ? -1 : 1)), w.candles);
 });
 test('깨진 설정도 안전하게 읽는다', () => {
   const s = normalize({ stocks: [{ code: '005930' }, { code: '005930' }, { code: '../x' }], bg: 999, opacity: 0, macros: ['NOPE', 'KOSPI'], pins: { '000660': {} }, evil: 1 }, ids);

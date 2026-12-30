@@ -86,6 +86,7 @@ function parseDaily(j) {
     date: String(r.localTradedAt ?? r.localDate ?? '').replace(/-/g, '').slice(0, 8),
     open: num(r.openPrice), high: num(r.highPrice), low: num(r.lowPrice), close: num(r.closePrice),
     volume: num(r.accumulatedTradingVolume) ?? 0,
+    change: signed(r.compareToPreviousClosePrice, r.compareToPreviousPrice),
   })).filter((c) => c.date.length === 8 && c.close && c.open && c.high && c.low)
     .sort((a, b) => (a.date < b.date ? -1 : 1));
 }
@@ -98,14 +99,13 @@ function parseSearch(j) {
     .slice(0, 12);
 }
 
-// 오늘 일봉은 현재 시세로 덮어써서 차트가 실시간으로 움직이게 한다
-function mergeToday(candles, q) {
-  if (!q || !q.at || !q.open || !q.high || !q.low) return candles;
-  const date = q.at.slice(0, 10).replace(/-/g, '');
-  const last = candles[candles.length - 1];
-  if (last && last.date > date) return candles;
-  const today = { date, open: q.open, high: q.high, low: q.low, close: q.price, volume: q.volume ?? 0 };
-  return last && last.date === date ? [...candles.slice(0, -1), today] : [...candles, today];
+// 1분봉: 직전 거래일과 오늘
+function parseMinutes(j) {
+  return [...(j?.lastPriceInfos ?? []), ...(j?.priceInfos ?? [])].map((r) => ({
+    date: String(r.localDateTime ?? '').slice(0, 12),
+    open: num(r.openPrice), high: num(r.highPrice), low: num(r.lowPrice), close: num(r.currentPrice),
+    volume: num(r.accumulatedTradingVolume) ?? 0,
+  })).filter((c) => c.date.length === 12 && c.close && c.open && c.high && c.low);
 }
 
 function createClient(fetchJson) {
@@ -125,9 +125,14 @@ function createClient(fetchJson) {
     stocks: (codes) => quotes('stock', codes),
     indices: (codes) => quotes('index', codes),
     marketIndex: async (kind, id) => parseMarketIndex(await fetchJson(`${STOCK}/securityService/marketindex/${kind}/${enc(id)}`)),
-    daily: async (code) => parseDaily(await fetchJson(`${MOBILE}/api/stock/${enc(code)}/price?pageSize=60&page=1`)),
+    daily: async (code, page) => {
+      const j = await fetchJson(`${MOBILE}/api/stock/${enc(code)}/price?pageSize=60&page=${page}`);
+      return { rows: parseDaily(j), count: Array.isArray(j) ? j.length : 0 };
+    },
+    candles: async (code, tf) => parseDaily(await fetchJson(`${STOCK}/securityService/chart/domestic/item/${enc(code)}?periodType=${{ W: 'week', M: 'month', Y: 'year' }[tf]}Candle`)),
+    minutes: async (code) => parseMinutes(await fetchJson(`${STOCK}/securityService/chart/domestic/item/${enc(code)}?periodType=day`)),
     search: async (text) => parseSearch(await fetchJson(`${STOCK}/autocomplete/search/autoComplete?query=${enc(text)}&target=stock`)),
   };
 }
 
-module.exports = { MACROS, num, signed, parseQuote, parseMarketIndex, parseDaily, parseSearch, mergeToday, createClient };
+module.exports = { MACROS, num, signed, parseQuote, parseMarketIndex, parseDaily, parseSearch, parseMinutes, createClient };

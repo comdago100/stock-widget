@@ -31,6 +31,7 @@ function normalize(raw, macroIds) {
   }).map((x) => ({
     code: x.code, name: String(x.name ?? x.code).slice(0, 40),
     above: pos(x.above), below: pos(x.below), qty: pos(x.qty), avg: pos(x.avg),
+    tf: ['1m', '5m', 'D', 'W', 'M', 'Y'].includes(x.tf) ? x.tf : 'D',
   }));
   s.macros = (Array.isArray(s.macros) ? s.macros : []).filter((m, i, a) => macroIds.includes(m) && a.indexOf(m) === i);
   s.theme = ['system', 'light', 'dark'].includes(s.theme) ? s.theme : 'system';
